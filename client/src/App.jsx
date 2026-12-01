@@ -1,0 +1,46 @@
+import { Routes, Route, Link, useNavigate, useParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import API from "./api";
+import { useAuth } from "./context/AuthContext";
+
+function Header() {
+  const { user, logout } = useAuth();
+  const nav = useNavigate();
+  return <header className="header"><Link className="brand" to="/">event<span>ease</span>.</Link><nav><Link to="/">Explore</Link><Link to="/my-bookings">My bookings</Link>{user?.role === "admin" && <Link to="/admin">Manage</Link>}{user ? <><span className="welcome">Hi, {user.name}</span><button className="linkbtn" onClick={() => { logout(); nav("/"); }}>Logout</button></> : <><Link to="/login">Login</Link><Link className="nav-cta" to="/register">Get started</Link></>}</nav></header>;
+}
+function Home() {
+  const [events, setEvents] = useState([]), [search, setSearch] = useState(""), [error, setError] = useState("");
+  async function load() { try { const { data } = await API.get("/events", { params: { search } }); setEvents(data); setError(""); } catch { setError("Could not load events. Check that the API and database are running."); } }
+  useEffect(() => { load(); }, []);
+  return <><section className="hero"><div className="hero-inner"><p className="eyebrow">MAKE ROOM FOR SOMETHING GREAT</p><h1>Find your next<br/><em>great experience.</em></h1><p className="hero-copy">Discover inspiring events, connect with your community, and make every moment count.</p><div className="search"><span>⌕</span><input value={search} onChange={e => setSearch(e.target.value)} onKeyDown={e => e.key === "Enter" && load()} placeholder="Search events, categories or cities..."/><button onClick={load}>Search events</button></div><div className="hero-foot">Discover · Book · Experience</div></div><div className="hero-orb orb1"/><div className="hero-orb orb2"/></section><main className="container"><div className="section-head"><div><p className="eyebrow dark">YOUR NEXT PLAN STARTS HERE</p><h2>Upcoming events</h2></div><span className="muted">{events.length} events found</span></div>{error && <p className="error">{error}</p>}<div className="event-grid">{events.map((event, i) => <article className="event-card" key={event._id}><div className={`event-art art${i%4}`}><span>{event.category}</span><strong>{new Date(event.date).toLocaleDateString("en-US",{month:"short",day:"2-digit"})}</strong><small>{event.city}</small></div><div className="event-info"><p className="muted">{event.venue} · {new Date(event.date).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</p><h3>{event.title}</h3><p className="description">{event.description}</p><div className="card-bottom"><strong>{event.price === 0 ? "Free" : `PKR ${event.price.toLocaleString()}`}</strong><Link to={`/events/${event._id}`}>View details →</Link></div></div></article>)}</div>{!events.length && !error && <div className="empty">No events yet. Add events from the admin panel.</div>}</main></>;
+}
+function AuthPage({ mode }) {
+  const { login, register } = useAuth(), nav = useNavigate();
+  const [form, setForm] = useState({name:"",email:"",password:""}), [error,setError] = useState(""), [busy,setBusy] = useState(false);
+  async function submit(e) { e.preventDefault(); setBusy(true); setError(""); try { mode === "login" ? await login(form.email,form.password) : await register(form.name,form.email,form.password); nav("/"); } catch(err) { setError(err.response?.data?.message || "Something went wrong."); } finally { setBusy(false); } }
+  return <main className="auth-wrap"><form className="auth-card" onSubmit={submit}><p className="eyebrow dark">{mode === "login" ? "WELCOME BACK" : "JOIN THE COMMUNITY"}</p><h2>{mode === "login" ? "Sign in to EventEase" : "Create your account"}</h2><p className="muted">Your next experience is just a few clicks away.</p>{mode === "register" && <label>Full name<input required value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></label>}<label>Email address<input type="email" required value={form.email} onChange={e=>setForm({...form,email:e.target.value})}/></label><label>Password<input type="password" minLength="6" required value={form.password} onChange={e=>setForm({...form,password:e.target.value})}/></label>{error && <p className="error">{error}</p>}<button className="primary full" disabled={busy}>{busy ? "Please wait..." : mode === "login" ? "Login" : "Create account"}</button><p className="switch">{mode === "login" ? "New here?" : "Already have an account?"} <Link to={mode === "login" ? "/register" : "/login"}>{mode === "login" ? "Create account" : "Login"}</Link></p></form></main>;
+}
+function EventDetails() {
+  const { id } = useParams(), { user } = useAuth(), nav = useNavigate();
+  const [event,setEvent] = useState(null), [tickets,setTickets] = useState(1), [message,setMessage] = useState("");
+  useEffect(()=>{ API.get(`/events/${id}`).then(r=>setEvent(r.data)).catch(()=>setMessage("Event not found.")); },[id]);
+  async function book() { if(!user) return nav("/login"); try { await API.post("/bookings",{eventId:id,tickets:Number(tickets)}); setMessage("Booking confirmed! View it under My bookings."); } catch(e) { setMessage(e.response?.data?.message || "Booking failed."); } }
+  if(!event) return <main className="container padtop">{message || "Loading event..."}</main>;
+  return <main className="container detail"><div className="detail-art"><p>{event.category}</p><h1>{event.title}</h1><span>{event.city}</span></div><div className="detail-grid"><section><p className="eyebrow dark">ABOUT THIS EVENT</p><h2>Get ready for an experience.</h2><p>{event.description}</p><p><b>Venue:</b> {event.venue}, {event.city}</p><p><b>Date:</b> {new Date(event.date).toLocaleString()}</p></section><aside className="booking-box"><h3>Reserve your spot</h3><p className="price">{event.price === 0 ? "Free" : `PKR ${event.price.toLocaleString()}`} <small>/ ticket</small></p><label>Tickets<input type="number" min="1" max="8" value={tickets} onChange={e=>setTickets(e.target.value)}/></label><button className="primary full" onClick={book}>Book tickets</button>{message && <p className="notice">{message}</p>}</aside></div></main>;
+}
+function MyBookings() {
+  const {user}=useAuth(), nav=useNavigate(), [items,setItems]=useState([]), [error,setError]=useState("");
+  useEffect(()=>{if(!user){nav("/login");return;} API.get("/bookings/my").then(r=>setItems(r.data)).catch(()=>setError("Unable to load bookings."));},[]);
+  return <main className="container padtop"><p className="eyebrow dark">YOUR PLANS</p><h2>My bookings</h2>{error&&<p className="error">{error}</p>}{items.map(b=><div className="booking-row" key={b._id}><div><b>{b.event?.title || "Event"}</b><p className="muted">{b.tickets} ticket(s) · {b.status}</p></div><strong>PKR {b.total}</strong></div>)}{!items.length&&!error&&<p className="muted">No bookings yet.</p>}</main>;
+}
+function Admin() {
+  const {user}=useAuth(), nav=useNavigate(), [events,setEvents]=useState([]), [msg,setMsg]=useState("");
+  const blank={title:"",description:"",category:"Conference",venue:"",city:"",date:"",price:0,capacity:50,image:""};
+  const [form,setForm]=useState(blank);
+  async function load(){try{setEvents((await API.get("/events")).data)}catch{setMsg("Unable to load events.")}}
+  useEffect(()=>{if(!user){nav("/login");return;} if(user.role!=="admin"){setMsg("Admin access is required.");return;} load();},[]);
+  async function save(e){e.preventDefault();try{await API.post("/events",{...form,date:new Date(form.date).toISOString(),price:Number(form.price),capacity:Number(form.capacity)});setForm(blank);setMsg("Event created.");load();}catch(err){setMsg(err.response?.data?.message||"Could not create event.");}}
+  async function remove(id){if(!confirm("Delete this event?"))return;try{await API.delete(`/events/${id}`);load();}catch{setMsg("Delete failed.");}}
+  return <main className="container padtop"><p className="eyebrow dark">ADMIN WORKSPACE</p><h2>Manage events</h2>{msg&&<p className="notice">{msg}</p>}<form className="admin-form" onSubmit={save}><h3>Add a new event</h3>{[["title","Event title"],["description","Description"],["category","Category"],["venue","Venue"],["city","City"],["date","Date and time"],["price","Ticket price"],["capacity","Ticket capacity"]].map(([key,label])=><label key={key}>{label}<input required type={key==="date"?"datetime-local":key==="price"||key==="capacity"?"number":"text"} value={form[key]} onChange={e=>setForm({...form,[key]:e.target.value})}/></label>)}<button className="primary">Publish event</button></form><h3>Current events</h3>{events.map(e=><div className="booking-row" key={e._id}><span>{e.title} · {e.city}</span><button className="danger" onClick={()=>remove(e._id)}>Delete</button></div>)}</main>;
+}
+export default function App(){return <><Header/><Routes><Route path="/" element={<Home/>}/><Route path="/login" element={<AuthPage mode="login"/>}/><Route path="/register" element={<AuthPage mode="register"/>}/><Route path="/events/:id" element={<EventDetails/>}/><Route path="/my-bookings" element={<MyBookings/>}/><Route path="/admin" element={<Admin/>}/><Route path="*" element={<main className="container padtop"><h2>Page not found</h2><Link to="/">Back home</Link></main>}/></Routes><footer>© 2026 EventEase · Discover more. Experience more.</footer></>;}
